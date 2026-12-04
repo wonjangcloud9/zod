@@ -4,7 +4,7 @@ import * as util from "../core/util.js";
 
 const error: () => errors.$ZodErrorMap = () => {
   const Sizable: Record<string, { unit: string; verb: string }> = {
-    string: { unit: "문자", verb: "to have" },
+    string: { unit: "자", verb: "to have" },
     file: { unit: "바이트", verb: "to have" },
     array: { unit: "개", verb: "to have" },
     set: { unit: "개", verb: "to have" },
@@ -56,7 +56,40 @@ const error: () => errors.$ZodErrorMap = () => {
     [k in errors.$ZodInvalidTypeExpected | (string & {})]?: string;
   } = {
     nan: "NaN",
+    string: "문자열",
+    number: "숫자",
+    int: "정수",
+    boolean: "불리언",
+    bigint: "BigInt",
+    symbol: "심볼",
+    date: "날짜",
+    array: "배열",
+    object: "객체",
+    tuple: "튜플",
+    record: "레코드",
+    map: "맵",
+    set: "집합",
+    file: "파일",
+    function: "함수",
   };
+
+  // "too long/short" for lengths, "too late/early" for dates, "too big/small" for the rest
+  const SizeWords: Record<string, [big: string, small: string]> = {
+    string: ["깁니다", "짧습니다"],
+    array: ["깁니다", "짧습니다"],
+    date: ["늦습니다", "이릅니다"],
+  };
+
+  // subject particle: 이 after a final consonant, 가 after a vowel, 이(가) after non-Hangul
+  function withSubject(word: string): string {
+    const code = word.charCodeAt(word.length - 1);
+    if (code < 0xac00 || code > 0xd7a3) return `${word}이(가)`;
+    return (code - 0xac00) % 28 === 0 ? `${word}가` : `${word}이`;
+  }
+
+  function subject(origin: string | undefined): string {
+    return withSubject(origin ? (TypeDictionary[origin] ?? origin) : "값");
+  }
 
   return (issue) => {
     switch (issue.code) {
@@ -71,27 +104,29 @@ const error: () => errors.$ZodErrorMap = () => {
       }
       case "invalid_value":
         if (issue.values.length === 1)
-          return `잘못된 입력: 값은 ${util.stringifyPrimitive(issue.values[0])} 이어야 합니다`;
-        return `잘못된 옵션: ${util.joinValues(issue.values, "또는 ")} 중 하나여야 합니다`;
+          return `잘못된 입력: ${util.stringifyPrimitive(issue.values[0])} 값이어야 합니다`;
+        return `잘못된 옵션: ${util.joinValues(issue.values, ", ")} 중 하나여야 합니다`;
       case "too_big": {
         const adj = issue.inclusive ? "이하" : "미만";
         const suffix = adj === "미만" ? "이어야 합니다" : "여야 합니다";
         const sizing = getSizing(issue.origin);
         const unit = sizing?.unit ?? "요소";
-        if (sizing) return `${issue.origin ?? "값"}이 너무 큽니다: ${issue.maximum.toString()}${unit} ${adj}${suffix}`;
+        const big = SizeWords[issue.origin]?.[0] ?? "큽니다";
+        if (sizing) return `${subject(issue.origin)} 너무 ${big}: ${issue.maximum.toString()}${unit} ${adj}${suffix}`;
 
-        return `${issue.origin ?? "값"}이 너무 큽니다: ${issue.maximum.toString()} ${adj}${suffix}`;
+        return `${subject(issue.origin)} 너무 ${big}: ${issue.maximum.toString()} ${adj}${suffix}`;
       }
       case "too_small": {
         const adj = issue.inclusive ? "이상" : "초과";
         const suffix = adj === "이상" ? "이어야 합니다" : "여야 합니다";
         const sizing = getSizing(issue.origin);
         const unit = sizing?.unit ?? "요소";
+        const small = SizeWords[issue.origin]?.[1] ?? "작습니다";
         if (sizing) {
-          return `${issue.origin ?? "값"}이 너무 작습니다: ${issue.minimum.toString()}${unit} ${adj}${suffix}`;
+          return `${subject(issue.origin)} 너무 ${small}: ${issue.minimum.toString()}${unit} ${adj}${suffix}`;
         }
 
-        return `${issue.origin ?? "값"}이 너무 작습니다: ${issue.minimum.toString()} ${adj}${suffix}`;
+        return `${subject(issue.origin)} 너무 ${small}: ${issue.minimum.toString()} ${adj}${suffix}`;
       }
       case "invalid_format": {
         const _issue = issue as errors.$ZodStringFormatIssues;
@@ -108,11 +143,11 @@ const error: () => errors.$ZodErrorMap = () => {
       case "unrecognized_keys":
         return `인식할 수 없는 키: ${util.joinValues(issue.keys, ", ")}`;
       case "invalid_key":
-        return `잘못된 키: ${issue.origin}`;
+        return `잘못된 키: ${TypeDictionary[issue.origin] ?? issue.origin}`;
       case "invalid_union":
         return `잘못된 입력`;
       case "invalid_element":
-        return `잘못된 값: ${issue.origin}`;
+        return `잘못된 값: ${TypeDictionary[issue.origin] ?? issue.origin}`;
       default:
         return `잘못된 입력`;
     }
